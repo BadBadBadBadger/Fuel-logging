@@ -123,6 +123,10 @@ All AI features (AI Meal Log, Coach Tip, Workout Parser) route through a Cloudfl
 6. Add a new **Secret** named exactly: `ANTHROPIC_KEY`
 7. Value: your Anthropic API key (from https://console.anthropic.com)
 8. Save
+9. Add another **Secret** named exactly: `VOUCHER_CODES`
+10. Value: your premium voucher codes, separated by commas (e.g. `CODEONE,CODETWO`).
+    Case doesn't matter. Never put real codes in `cloudflare-worker.js`: the repo can be read
+    by others. To retire a code, remove it from this secret and save.
 
 ### Connect to app
 

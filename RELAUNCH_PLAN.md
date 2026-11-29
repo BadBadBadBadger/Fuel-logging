@@ -30,11 +30,12 @@ the free plan switches the current site off straight away.
 
 ## Phase 1 — Fix things in the repo first (1–2 hours, Claude can do these)
 
-1. **Take the premium voucher code out of the code.** `cloudflare-worker.js` holds the
-   real voucher code in `VALID_VOUCHERS`, and the repo is public, so anyone can find it
-   and unlock premium. Move the codes into a Cloudflare Worker **secret** (environment
-   variable), along with `VOUCHER_SECRET`. Then **make a new code**: treat the old one as
-   leaked, because the repo's history will still contain it.
+1. ✅ **Take the premium voucher code out of the code** (done 29 Nov 2026, on branch
+   `ccr-1bd5267d-huz8az`). The worker now reads codes from the Cloudflare secret
+   `VOUCHER_CODES`. **Still to do by hand:** pick a **new** code (the old one is in the
+   repo's history, so treat it as leaked), add the `VOUCHER_CODES` secret to the worker in
+   Cloudflare (SETUP.md, steps 9–10), then paste in the new `cloudflare-worker.js` and
+   deploy. Until both are done, voucher redemption refuses every code.
 2. **Add a deploy script** (for example `scripts/build-dist.sh`) that copies only what
    the app needs into `dist/`:
    - `index.html`, `app.js`, `sw.js`, `manifest.json`

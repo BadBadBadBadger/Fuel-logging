@@ -13,6 +13,7 @@
 //
 // Secrets / config:
 //   - ANTHROPIC_KEY  → Cloudflare secret (Settings → Variables and Secrets).
+//   - VOUCHER_CODES  → Cloudflare secret: comma-separated premium voucher codes.
 //   - SUPABASE_URL / SUPABASE_ANON are public (the anon key already ships in
 //     index.html) so they live here as constants — no setup needed.
 //
@@ -41,11 +42,16 @@ const MAX_TOKENS_CAP  = 2000;
 const DAILY_LIMIT = 100;
 
 // Voucher codes (Phase A): server-side validation + entitlement writing.
-// Only the /redeem endpoint uses this; the code never reaches the client.
-const VALID_VOUCHERS = {
-  "FREEFOODTIPS2026": { tier: "premium", status: "active", expiresAt: null, source: "voucher" },
-};
-const VOUCHER_SECRET = "voucher_redemption"; // Use a real secret in production (env var).
+// Only the /redeem endpoint uses this; the codes never reach the client.
+// The codes live in the Cloudflare secret VOUCHER_CODES (comma-separated,
+// e.g. "CODEONE,CODETWO"), never in this file: the repo is readable by others.
+// Every code grants the same thing: active premium with no expiry.
+function voucherFor(env, code) {
+  const codes = String(env.VOUCHER_CODES || "")
+    .split(",").map(c => c.trim().toUpperCase()).filter(Boolean);
+  if (!code || !codes.includes(String(code).trim().toUpperCase())) return null;
+  return { tier: "premium", status: "active", expiresAt: null, source: "voucher" };
+}
 
 function corsHeaders(origin) {
   const allow = ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0];
@@ -124,7 +130,7 @@ async function getEntitlement(env, userId) {
 // Redeem a voucher (Phase A). Service role writes to entitlements.
 // If the user already has an entitlement, update it; otherwise create new.
 async function redeemVoucher(env, userId, code) {
-  const v = VALID_VOUCHERS[code.toUpperCase()];
+  const v = voucherFor(env, code);
   if (!v) return { error: "Invalid voucher code" };
 
   try {
