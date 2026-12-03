@@ -4,6 +4,11 @@
 `claude/photo-meal-redesign-9fou0d` (not yet merged).** Last confirmed live on Pages: `main` @ `33a8e8f`
 (PR #11, sw v101, deploy run succeeded 2026-10-12 16:29 UTC); v102–v104 merged to `main` since.
 
+> **v121 (2026-12-03, cloud): COPY STATS can include food rows.** An *Include foods* tick box beside
+> the button (v1: *FOODS* in the MACROS header) adds a `Foods:` list, one line per entry
+> (`- Porridge — 412 kcal · P 22 · C 60 · F 9`). The tick is remembered per device in localStorage
+> `copy_stats_foods` (`getCopyFoods` / `setCopyFoodsPref`), not synced to the cloud.
+
 > **v120 (2026-12-03, cloud): COPY STATS button on Today.** One tap copies today's calories and
 > P/C/F (eaten / target) as plain text, e.g. `Calories: 1,512 / 2,241 kcal`. v2: under the macro tapes
 > (`V2CopyStats`); v1: in the MACROS card header. `statsText` + `copyText` (clipboard API, textarea

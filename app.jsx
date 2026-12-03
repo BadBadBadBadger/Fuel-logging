@@ -162,8 +162,8 @@ const scanAllergens = (text, allergens) => {
 };
 
 // Shown at the foot of the ⚙️ profile screen. Bump BOTH with every release, alongside sw.js's
-// CACHE ("fuel-log-v120" ↔ "v120") — __tests__/version.test.js fails if they drift apart.
-const APP_VERSION    = "v120";
+// CACHE ("fuel-log-v121" ↔ "v121") — __tests__/version.test.js fails if they drift apart.
+const APP_VERSION    = "v121";
 const APP_PATCH_DATE = "2026-12-03";
 
 const AI_ENDPOINT = "https://fuellog.adriandavidrichards.workers.dev";
@@ -237,7 +237,11 @@ const sumLogs = logs => logs.reduce((a, l) => ({
 }), { kcal:0, protein:0, carbs:0, fat:0 });
 
 // Copy-stats button (Today, v1 and v2): today's calories and macros as plain text for the clipboard.
-const statsText = (totals, targets, date = new Date()) => {
+// With `logs`, each food row follows the totals. The tick box that asks for them is remembered
+// per device (localStorage "copy_stats_foods"), like the theme and units.
+const getCopyFoods = () => { try { return localStorage.getItem("copy_stats_foods") === "1"; } catch (e) { return false; } };
+const setCopyFoodsPref = on => { try { localStorage.setItem("copy_stats_foods", on ? "1" : "0"); } catch (e) {} };
+const statsText = (totals, targets, date = new Date(), logs = null) => {
   const r = n => Math.round(n || 0).toLocaleString("en-GB");
   const line = (name, v, t, unit) => `${name}: ${r(v)}${t ? " / " + r(t) : ""} ${unit}`;
   return [
@@ -246,6 +250,8 @@ const statsText = (totals, targets, date = new Date()) => {
     line("Protein",  totals.protein, targets && targets.protein, "g"),
     line("Carbs",    totals.carbs,   targets && targets.carbs,   "g"),
     line("Fat",      totals.fat,     targets && targets.fat,     "g"),
+    ...(logs && logs.length ? ["", "Foods:", ...logs.map(l =>
+      `- ${l.name || "Food"} — ${r(l.kcal)} kcal · P ${r(l.protein)} · C ${r(l.carbs)} · F ${r(l.fat)}`)] : []),
   ].join("\n");
 };
 // navigator.clipboard needs a secure context; fall back to a hidden textarea + execCommand.
@@ -4162,7 +4168,7 @@ function EntryEditor({ entry, onSave, onCancel, isPremium, onPremiumGate }) {
   );
 }
 
-function Dashboard({ logs, totals, targets, remaining, water, setWater, hist = [], onCopyStats,
+function Dashboard({ logs, totals, targets, remaining, water, setWater, hist = [], onCopyStats, copyFoods = false, onToggleCopyFoods = () => {},
   mode, setMode, setView, removeLog, updateLog, addToQA,
   hasProfile, streak, streakPop, badgeGlow, prof,
   weighIns, onWeighIn, tdeeAdj, baseTDEE, tdeeFloor = baseTDEE,
@@ -4878,9 +4884,18 @@ function Dashboard({ logs, totals, targets, remaining, water, setWater, hist = [
         <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:14 }}>
           <div style={{ fontSize:11, color:"var(--text-label)", letterSpacing:"0.12em", fontWeight:800 }}>MACROS</div>
           {onCopyStats && (
+            <div style={{ display:"flex", alignItems:"center", gap:10 }}>
+            <label style={{ display:"inline-flex", alignItems:"center", gap:5, cursor:"pointer",
+              fontSize:10, fontWeight:800, letterSpacing:"0.1em", color:"var(--text-mid)" }}>
+              <input type="checkbox" data-testid="copy-foods" checked={copyFoods}
+                onChange={e => onToggleCopyFoods(e.target.checked)}
+                style={{ width:15, height:15, margin:0, accentColor:"var(--accent)" }}/>
+              FOODS
+            </label>
             <button type="button" data-testid="copy-stats" onClick={onCopyStats}
               style={{ background:"none", border:`1px solid ${BD}`, borderRadius:999, color:"var(--text-mid)",
                 fontSize:10, fontWeight:800, letterSpacing:"0.1em", padding:"6px 12px" }}>⧉ COPY STATS</button>
+            </div>
           )}
         </div>
         <ScoredBar label="PROTEIN" value={totals.protein} target={targets.protein} score={proteinScore}/>
@@ -7426,15 +7441,24 @@ function V2Macros({ totals, targets }) {
     </div>
   );
 }
-function V2CopyStats({ onCopyStats }) {
+function V2CopyStats({ onCopyStats, copyFoods = false, onToggleCopyFoods = () => {} }) {
   if (!onCopyStats) return null;
   return (
+    <div style={{ alignSelf: "flex-end", display: "flex", alignItems: "center", gap: 12, marginTop: -4 }}>
+    <label style={{ display: "inline-flex", alignItems: "center", gap: 6, minHeight: 36, cursor: "pointer",
+      fontFamily: V2_FONT.mono, fontSize: 11, letterSpacing: ".12em", textTransform: "uppercase", color: "var(--dim)" }}>
+      <input type="checkbox" data-testid="v2-copy-foods" checked={copyFoods}
+        onChange={e => onToggleCopyFoods(e.target.checked)}
+        style={{ width: 16, height: 16, margin: 0, accentColor: "var(--amber)" }}/>
+      Include foods
+    </label>
     <button type="button" data-testid="v2-copy-stats" onClick={onCopyStats}
-      style={{ alignSelf: "flex-end", background: "none", border: "1px solid var(--hair)", borderRadius: 999,
+      style={{ background: "none", border: "1px solid var(--hair)", borderRadius: 999,
         color: "var(--dim)", fontFamily: V2_FONT.mono, fontSize: 11, letterSpacing: ".12em", textTransform: "uppercase",
-        padding: "8px 14px", minHeight: 36, marginTop: -4 }}>
+        padding: "8px 14px", minHeight: 36 }}>
       ⧉ Copy stats
     </button>
+    </div>
   );
 }
 // ── end REGION A ─────────────────────────────────────────────────────────────
@@ -10556,6 +10580,7 @@ function App() {
   const [streakPop,        setStreakPop]        = useState(null);  // new streak number → fires the bottom pip (+ header chip pop) on first log of a new day
   const [badgeToast,       setBadgeToast]       = useState(null);  // Bronze/Silver badge → quiet toast + 🏆 glow
   const [noteToast,        setNoteToast]        = useState(null);  // plain one-line confirmations
+  const [copyFoods,        setCopyFoods]        = useState(getCopyFoods);  // Copy stats: include food rows
   const [badgeGlow,        setBadgeGlow]        = useState(false); // the 🏆 glow paired with the toast
   const [customKcal,       setCustomKcal]       = useState(null);
   const [aggressiveCutAcked, setAggressiveCutAcked] = useState(false);
@@ -11365,7 +11390,7 @@ function App() {
   const remaining = targets.kcal - totals.kcal;
   const copyStats = async () => {
     haptic();
-    const ok = await copyText(statsText(totals, targets));
+    const ok = await copyText(statsText(totals, targets, new Date(), copyFoods ? logs : null));
     setNoteToast(ok ? "Stats copied to clipboard" : "Couldn't copy — your browser blocked the clipboard");
   };
   const streak    = calcStreak(hist);
@@ -11456,6 +11481,7 @@ function App() {
           onAddLog={addLog} pastDays={[...hist.filter(d => d.date !== todayKey()), { date: todayKey(), logs }]}
           autoKcal={calcTargets(p, MODES[mode] ? mode : "cut", smoothedBonus, tdeeAdj, todayWorkoutKcal).kcal} onOpenAccount={() => setView("account")}
           logs={logs} totals={totals} targets={targets} remaining={remaining} hist={hist} onCopyStats={copyStats}
+          copyFoods={copyFoods} onToggleCopyFoods={on => { setCopyFoods(on); setCopyFoodsPref(on); }}
           water={water} setWater={saveWater}
           mode={effectiveMode} setMode={handleSetMode} setView={setView} removeLog={removeLog} updateLog={updateLog} addToQA={addToQA}
           hasProfile={!!prof} streak={streak} streakPop={streakPop != null} badgeGlow={badgeGlow} prof={prof}
