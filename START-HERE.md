@@ -4,6 +4,12 @@
 `claude/photo-meal-redesign-9fou0d` (not yet merged).** Last confirmed live on Pages: `main` @ `33a8e8f`
 (PR #11, sw v101, deploy run succeeded 2026-10-12 16:29 UTC); v102–v104 merged to `main` since.
 
+> **v120 (2026-12-03, cloud): COPY STATS button on Today.** One tap copies today's calories and
+> P/C/F (eaten / target) as plain text, e.g. `Calories: 1,512 / 2,241 kcal`. v2: under the macro tapes
+> (`V2CopyStats`); v1: in the MACROS card header. `statsText` + `copyText` (clipboard API, textarea
+> fallback) next to `sumLogs`; App's `copyStats` shows a NoteToast. Spec `e2e/copy-stats.spec.js`.
+> Known red, not from this change: `v2-history-list.spec.js:156` (Last 7 lamp) fails on v119 too.
+
 > **v111 (2026-11-21, cloud, PR #21): UI v2 "Instrument" — Today + Settings — behind `?ui=v2`.**
 > Built alongside v1 per `design/v2/HANDOVER.md` (Phase 3/4); v1 stays the default, `?ui=v1` switches
 > back. Rollback baseline: branch `live-v110`. Still open: D15 banking is display-only, D18 not built,

@@ -162,9 +162,9 @@ const scanAllergens = (text, allergens) => {
 };
 
 // Shown at the foot of the ⚙️ profile screen. Bump BOTH with every release, alongside sw.js's
-// CACHE ("fuel-log-v119" ↔ "v119") — __tests__/version.test.js fails if they drift apart.
-const APP_VERSION    = "v119";
-const APP_PATCH_DATE = "2026-11-22";
+// CACHE ("fuel-log-v120" ↔ "v120") — __tests__/version.test.js fails if they drift apart.
+const APP_VERSION    = "v120";
+const APP_PATCH_DATE = "2026-12-03";
 
 const AI_ENDPOINT = "https://fuellog.adriandavidrichards.workers.dev";
 
@@ -235,6 +235,31 @@ const sumLogs = logs => logs.reduce((a, l) => ({
   carbs:   a.carbs   + (l.carbs   || 0),
   fat:     a.fat     + (l.fat     || 0),
 }), { kcal:0, protein:0, carbs:0, fat:0 });
+
+// Copy-stats button (Today, v1 and v2): today's calories and macros as plain text for the clipboard.
+const statsText = (totals, targets, date = new Date()) => {
+  const r = n => Math.round(n || 0).toLocaleString("en-GB");
+  const line = (name, v, t, unit) => `${name}: ${r(v)}${t ? " / " + r(t) : ""} ${unit}`;
+  return [
+    "Fuel Log · " + date.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }),
+    line("Calories", totals.kcal,    targets && targets.kcal,    "kcal"),
+    line("Protein",  totals.protein, targets && targets.protein, "g"),
+    line("Carbs",    totals.carbs,   targets && targets.carbs,   "g"),
+    line("Fat",      totals.fat,     targets && targets.fat,     "g"),
+  ].join("\n");
+};
+// navigator.clipboard needs a secure context; fall back to a hidden textarea + execCommand.
+const copyText = async text => {
+  try { await navigator.clipboard.writeText(text); return true; } catch (e) {}
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    return ok;
+  } catch (e) { return false; }
+};
 
 // ── Confidence model (Separated) ──────────────────────────────
 // Two SEPARATE uncertainties, never blended into one number:
@@ -4137,7 +4162,7 @@ function EntryEditor({ entry, onSave, onCancel, isPremium, onPremiumGate }) {
   );
 }
 
-function Dashboard({ logs, totals, targets, remaining, water, setWater, hist = [],
+function Dashboard({ logs, totals, targets, remaining, water, setWater, hist = [], onCopyStats,
   mode, setMode, setView, removeLog, updateLog, addToQA,
   hasProfile, streak, streakPop, badgeGlow, prof,
   weighIns, onWeighIn, tdeeAdj, baseTDEE, tdeeFloor = baseTDEE,
@@ -4850,7 +4875,14 @@ function Dashboard({ logs, totals, targets, remaining, water, setWater, hist = [
       <IntakeScoreCard hero={hero} todayMiss={todayMiss} todayColours={todayColours} weekScore={weekScore} dayColours={dayColours}/>
 
       <div style={{ background:CARD, border:`1px solid ${BD}`, borderRadius:20, padding:"18px 20px", marginBottom:14 }}>
-        <div style={{ fontSize:11, color:"var(--text-label)", letterSpacing:"0.12em", fontWeight:800, marginBottom:14 }}>MACROS</div>
+        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:14 }}>
+          <div style={{ fontSize:11, color:"var(--text-label)", letterSpacing:"0.12em", fontWeight:800 }}>MACROS</div>
+          {onCopyStats && (
+            <button type="button" data-testid="copy-stats" onClick={onCopyStats}
+              style={{ background:"none", border:`1px solid ${BD}`, borderRadius:999, color:"var(--text-mid)",
+                fontSize:10, fontWeight:800, letterSpacing:"0.1em", padding:"6px 12px" }}>⧉ COPY STATS</button>
+          )}
+        </div>
         <ScoredBar label="PROTEIN" value={totals.protein} target={targets.protein} score={proteinScore}/>
         <ScoredBar label="CARBS"   value={totals.carbs}   target={targets.carbs}   score={carbsScore}/>
         <ScoredBar label="FAT"     value={totals.fat}      target={targets.fat}     score={fatScore}/>
@@ -7394,6 +7426,17 @@ function V2Macros({ totals, targets }) {
     </div>
   );
 }
+function V2CopyStats({ onCopyStats }) {
+  if (!onCopyStats) return null;
+  return (
+    <button type="button" data-testid="v2-copy-stats" onClick={onCopyStats}
+      style={{ alignSelf: "flex-end", background: "none", border: "1px solid var(--hair)", borderRadius: 999,
+        color: "var(--dim)", fontFamily: V2_FONT.mono, fontSize: 11, letterSpacing: ".12em", textTransform: "uppercase",
+        padding: "8px 14px", minHeight: 36, marginTop: -4 }}>
+      ⧉ Copy stats
+    </button>
+  );
+}
 // ── end REGION A ─────────────────────────────────────────────────────────────
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -8773,6 +8816,7 @@ function TodayV2(props) {
       <V2CautionStrip {...props}/>
       <V2TargetEaten {...props}/>
       <V2Macros {...props}/>
+      <V2CopyStats {...props}/>
       <V2LogButtons {...props}/>
       <V2MealList {...props}/>
       <V2Water {...props}/>
@@ -11319,6 +11363,11 @@ function App() {
 
   const totals    = sumLogs(logs);
   const remaining = targets.kcal - totals.kcal;
+  const copyStats = async () => {
+    haptic();
+    const ok = await copyText(statsText(totals, targets));
+    setNoteToast(ok ? "Stats copied to clipboard" : "Couldn't copy — your browser blocked the clipboard");
+  };
   const streak    = calcStreak(hist);
 
   if (!ready) return (
@@ -11406,7 +11455,7 @@ function App() {
       {view === "dashboard"    && <DashComp requestMode={requestMode} cutBlock={cutBlock} meals={meals} setMeals={saveMeals} onForget={forgetMeal} openHistory={r => { setHistoryRange(r || "30D"); setView("history"); }}
           onAddLog={addLog} pastDays={[...hist.filter(d => d.date !== todayKey()), { date: todayKey(), logs }]}
           autoKcal={calcTargets(p, MODES[mode] ? mode : "cut", smoothedBonus, tdeeAdj, todayWorkoutKcal).kcal} onOpenAccount={() => setView("account")}
-          logs={logs} totals={totals} targets={targets} remaining={remaining} hist={hist}
+          logs={logs} totals={totals} targets={targets} remaining={remaining} hist={hist} onCopyStats={copyStats}
           water={water} setWater={saveWater}
           mode={effectiveMode} setMode={handleSetMode} setView={setView} removeLog={removeLog} updateLog={updateLog} addToQA={addToQA}
           hasProfile={!!prof} streak={streak} streakPop={streakPop != null} badgeGlow={badgeGlow} prof={prof}
