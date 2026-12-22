@@ -145,7 +145,7 @@ async function seed(page, { profile, cutBlock, mode, weighIns, weighInsSpec, day
 /** Seed, open the harness, and wait for the app to actually render. */
 async function open(page, state = {}) {
   await seed(page, { profile: PROFILE, ...state });
-  await page.goto("/preview.html");
+  await page.goto("/preview.html?ui=v1"); // v1 specs; v2 is the default since v122
   await expect(page.locator("#root")).toBeVisible({ timeout: 15_000 });
 }
 
