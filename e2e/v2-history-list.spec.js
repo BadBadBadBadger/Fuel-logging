@@ -53,7 +53,7 @@ async function v1Averages(browser, rangeLabel) {
   const ctx = await browser.newContext({ viewport: { width: 412, height: 915 } });
   const page = await ctx.newPage();
   await seed(page, { profile: PROFILE, ...STATE });
-  await page.goto("/preview.html");
+  await page.goto("/preview.html?ui=v1");
   await expect(page.getByText("CONSUMED")).toBeVisible({ timeout: 15_000 });
   await page.locator('button:has-text("📊")').click();
   await page.getByRole("button", { name: rangeLabel, exact: true }).click();

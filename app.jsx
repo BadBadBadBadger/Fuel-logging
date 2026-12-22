@@ -163,7 +163,7 @@ const scanAllergens = (text, allergens) => {
 
 // Shown at the foot of the ⚙️ profile screen. Bump BOTH with every release, alongside sw.js's
 // CACHE ("fuel-log-v121" ↔ "v121") — __tests__/version.test.js fails if they drift apart.
-const APP_VERSION    = "v121";
+const APP_VERSION    = "v122";
 const APP_PATCH_DATE = "2026-12-03";
 
 const AI_ENDPOINT = "https://fuellog.adriandavidrichards.workers.dev";
@@ -7099,20 +7099,20 @@ function NoteToast({ text, onDone }) {
 // ═════════════════════════════════════════════════════════════════════════════
 // ██  UI v2 — "Instrument"  (design/v2/HANDOVER.md is the source of truth)
 // ═════════════════════════════════════════════════════════════════════════════
-// Built ALONGSIDE v1, behind a flag. v1 (Dashboard / ProfileScreen) is untouched.
-//   ?ui=v2  → turns v2 on (remembered in localStorage.ui_v2)
-//   ?ui=v1  → turns it off again
+// Built ALONGSIDE v1. Since v122 v2 is the DEFAULT; v1 (Dashboard / ProfileScreen) is untouched.
+//   ?ui=v1  → back to v1 (remembered in localStorage.ui_v2 = "0")
+//   ?ui=v2  → v2 again (clears the opt-out)
 // Both screens receive exactly the same App state and handlers as v1, so no logic is
 // duplicated: v2 is presentation only. Each region below is owned by one slice of work.
 
 const UI_V2 = (() => {
   try {
-    if (typeof location === "undefined") return false;
+    if (typeof location === "undefined") return true;
     const q = new URLSearchParams(location.search).get("ui");
-    if (q === "v2") localStorage.setItem("ui_v2", "1");
-    if (q === "v1") localStorage.removeItem("ui_v2");
-    return localStorage.getItem("ui_v2") === "1";
-  } catch { return false; }
+    if (q === "v2") localStorage.removeItem("ui_v2");
+    if (q === "v1") localStorage.setItem("ui_v2", "0");
+    return localStorage.getItem("ui_v2") !== "0";
+  } catch { return true; }
 })();
 
 // ── V2 FOUNDATION: tokens (§2.1), fonts (§2.2) ───────────────────────────────
