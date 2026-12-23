@@ -163,7 +163,7 @@ const scanAllergens = (text, allergens) => {
 
 // Shown at the foot of the ⚙️ profile screen. Bump BOTH with every release, alongside sw.js's
 // CACHE ("fuel-log-v121" ↔ "v121") — __tests__/version.test.js fails if they drift apart.
-const APP_VERSION    = "v122";
+const APP_VERSION    = "v123";
 const APP_PATCH_DATE = "2026-12-03";
 
 const AI_ENDPOINT = "https://fuellog.adriandavidrichards.workers.dev";
@@ -10073,25 +10073,22 @@ function V2HistIntake(props) {
   );
 }
 
-// The same lamp V2Last7 draws for a CUT day graded amber or red (owner Q4), the same grader
-// (calorieDayScore on the day's stored target, else calcTargets) and the same "filling in" rule.
-// Maintain and Bulk are never marked (D19); green days carry no lamp here.
+// The Last 7 grade for a CUT day (owner Q4), the same grader (calorieDayScore on the day's stored
+// target, else calcTargets) and the same "filling in" rule. Green, amber and red are all marked
+// (founder 2026-12-23: "if you hit the target, why isn't that green?"). Maintain and Bulk are never
+// marked (D19).
 function v2hGrade(d, { history, profile, tdeeAdj, todayK }) {
   if (!d || d.mode !== "cut" || !hasIntake(d)) return null;
   if ((history || []).length < WEEK_MIN_HISTORY_DAYS) return null;
   const tgt = d.targetKcal != null ? d.targetKcal : calcTargets(profile || {}, "cut", 0, tdeeAdj || 0, 0).kcal;
   const c = calorieDayScore({ mode: "cut", dayClosed: d.date < todayK, kcalDelta: (d.kcal || 0) - tgt }).colour;
-  return c === "amber" || c === "red" ? c : null;
+  return c === "green" || c === "amber" || c === "red" ? c : null;
 }
-function V2HistLamp({ colour, date }) {
-  const dt = new Date(date + "T12:00:00");
-  const base = { width: 22, height: 22, borderRadius: "50%", display: "grid", placeItems: "center",
-    fontFamily: V2_FONT.mono, fontWeight: 600, fontSize: 9, fontStyle: "normal", boxSizing: "border-box",
-    background: "var(--amber-bg)" };
-  const look = colour === "red" ? { border: "1.5px solid var(--over)", color: "var(--over)" }
-    : { border: "1.5px solid var(--amber-mark)", color: "var(--amber-ink)" };
-  return <i data-testid="v2h-day-lamp" data-state={colour} aria-label={V2_DAY_SAYS[colour]}
-    style={{ ...base, ...look }}>{V2_DAY_INITIAL[dt.getDay()]}</i>;
+// A plain colour dot, no letter: the row already starts with the day's name (founder 2026-12-23).
+// The day-initial lamps belong to Last 7 on Today, where there is no other day label.
+function V2HistLamp({ colour }) {
+  return <i data-testid="v2h-day-lamp" data-state={colour} aria-label={V2_DAY_SAYS[colour]} role="img"
+    style={{ display: "block", width: 12, height: 12, borderRadius: "50%", boxSizing: "border-box", ...V2H_LAMP[colour] }}/>;
 }
 
 function V2HistDayList(props) {
@@ -10131,7 +10128,7 @@ function V2HistDayList(props) {
                   {isToday ? "Today" : `${V2_DAY_NAME[dt.getDay()]} ${dt.getDate()}`}
                 </span>
                 <span style={{ display: "grid", placeItems: "center" }}>
-                  {lamp && <V2HistLamp colour={lamp} date={d.date}/>}
+                  {lamp && <V2HistLamp colour={lamp}/>}
                 </span>
                 <span style={{ minWidth: 0 }}>
                   {showMode && <Label data-testid="v2h-day-mode" style={{ display: "block", fontSize: 9, marginBottom: 3 }}>
@@ -10233,9 +10230,9 @@ function v2hDayMeta(date) {
   return `${n === 1 ? "Yesterday" : n + " days ago"} · ${y}`;
 }
 const V2H_MODES = [["cut", "Cut"], ["maintain", "Maintain"], ["bulk", "Bulk"]];
-// The band lamp, styled as V2Last7's lamp for the same grade (owner Q4: CUT only).
-const V2H_LAMP = { green: { border: "1px solid var(--amber-edge)" },
-  amber: { border: "1.5px solid var(--amber-mark)" }, red: { border: "1.5px solid var(--over)" } };
+// The band dot, in V2Last7's colour for the same grade (owner Q4: CUT only): green / amber / red.
+const V2H_LAMP = { green: { background: "var(--good)" },
+  amber: { background: "var(--amber-mark)" }, red: { background: "var(--over)" } };
 const V2H_STEP = { width: 38, height: 38, borderRadius: 10, background: "var(--panel-2)", boxShadow: "var(--panel-shadow)",
   border: "none", color: "var(--ink)", display: "grid", placeItems: "center", cursor: "pointer", padding: 0,
   fontFamily: V2_FONT.mono, fontSize: 20, lineHeight: 1 };
@@ -10292,7 +10289,7 @@ function V2HistScore({ day, totals, editable, onSetTarget }) {
       style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 14,
         fontFamily: V2_FONT.body, fontSize: 13, color: "var(--ink)" }}>
       {lamp && <span data-testid="v2h-day-lamp" data-state={sc.colour} aria-hidden="true"
-        style={{ width: 12, height: 12, borderRadius: "50%", background: "var(--amber-bg)", boxSizing: "border-box",
+        style={{ width: 12, height: 12, borderRadius: "50%", boxSizing: "border-box",
           flexShrink: 0, ...lamp }}/>}
       <span style={{ color: "var(--dim)" }}>Target</span>{targetEl}
       <span style={{ color: "var(--dim)" }}>·</span>
