@@ -153,26 +153,25 @@ test.describe("Day by day", () => {
     await expect(page.getByTestId("v2h-day-mode")).toHaveText([/cut/i, /maintain/i, /cut/i]);
   });
 
-  test("CUT days over target get Last 7's lamp; Maintain is never marked", async ({ page }) => {
+  test("CUT days get Last 7's colour as a plain dot; Maintain is never marked", async ({ page }) => {
     await openHistoryV2(page);
     const row = n => page.locator(`[data-testid="v2h-day-row"][data-date="${keyDaysAgo(n)}"]`);
     await expect(row(3).getByTestId("v2h-day-lamp")).toHaveAttribute("data-state", "red");
     await expect(row(2).getByTestId("v2h-day-lamp")).toHaveAttribute("data-state", "amber");
-    await expect(row(1).getByTestId("v2h-day-lamp")).toHaveCount(0);   // green: unmarked
+    await expect(row(1).getByTestId("v2h-day-lamp")).toHaveAttribute("data-state", "green");
     await expect(row(5).getByTestId("v2h-day-lamp")).toHaveCount(0);   // maintain, far over
     await expect(row(4).getByTestId("v2h-day-lamp")).toHaveCount(0);
 
-    // Identical to the Last 7 lamp for the same day.
+    // No day letter (the row already names the day), and the same colour as Last 7's ring.
+    const dot = async n => row(n).getByTestId("v2h-day-lamp").evaluate(e =>
+      [getComputedStyle(e).backgroundColor, e.textContent]);
+    const dots = { 1: await dot(1), 2: await dot(2), 3: await dot(3) };
     await page.getByTestId("v2-settings-back").click();
-    const l7 = page.locator(`[data-testid="v2-last7-day"][data-date="${keyDaysAgo(3)}"]`);
-    await expect(l7).toHaveAttribute("data-state", "red");
-    const l7style = await l7.evaluate(e => { const s = getComputedStyle(e);
-      return [s.width, s.height, s.borderTopColor, s.borderTopWidth, s.color, s.backgroundColor, e.textContent]; });
-    await page.getByTestId("v2-nav-history").click();
-    const hb = row(3).getByTestId("v2h-day-lamp");
-    const hbStyle = await hb.evaluate(e => { const s = getComputedStyle(e);
-      return [s.width, s.height, s.borderTopColor, s.borderTopWidth, s.color, s.backgroundColor, e.textContent]; });
-    expect(hbStyle).toEqual(l7style);
+    for (const n of [1, 2, 3]) {
+      const ring = await page.locator(`[data-testid="v2-last7-day"][data-date="${keyDaysAgo(n)}"]`)
+        .evaluate(e => getComputedStyle(e).borderTopColor);
+      expect(dots[n]).toEqual([ring, ""]);
+    }
   });
 
   test("tapping a row opens that day, today included", async ({ page }) => {
