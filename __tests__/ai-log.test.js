@@ -239,7 +239,8 @@ describe("Text typed with a photo guides the estimate (logging/08)", () => {
   const AI_PHOTO_PROMPT = (() => {
     const start = src.indexOf("const AI_PHOTO_PROMPT");
     const end   = src.indexOf("const AI_REESTIMATE_PROMPT", start);
-    return new Function(src.slice(start, end) + "\nreturn AI_PHOTO_PROMPT;")();
+    const style = src.slice(src.indexOf("const AI_JSON_STYLE"), src.indexOf("const AI_PROMPT"));
+    return new Function(style + src.slice(start, end) + "\nreturn AI_PHOTO_PROMPT;")();
   })();
   const notes = "200g chicken, fried in 1 tbsp olive oil, only ate half the rice";
   const withNotes = AI_PHOTO_PROMPT(notes);
@@ -285,7 +286,8 @@ describe("Several photos of one meal (logging/10)", () => {
   const AI_PHOTO_PROMPT = (() => {
     const start = src.indexOf("const AI_PHOTO_PROMPT");
     const end   = src.indexOf("const AI_REESTIMATE_PROMPT", start);
-    return new Function(src.slice(start, end) + "\nreturn AI_PHOTO_PROMPT;")();
+    const style = src.slice(src.indexOf("const AI_JSON_STYLE"), src.indexOf("const AI_PROMPT"));
+    return new Function(style + src.slice(start, end) + "\nreturn AI_PHOTO_PROMPT;")();
   })();
   const { addPhotos, MAX_PHOTOS } = (() => {
     const start = src.indexOf("const MAX_PHOTOS");
@@ -510,5 +512,53 @@ describe("Quick Add is checked first, then everything ever logged (logging/09, v
   test("the AI reference list puts the Quick Add version first", () => {
     const refs = similarPastMeals("chicken fajita pasta bake with garlic bread", days, qa);
     expect(refs[0]).toMatchObject({ kcal: 650 });
+  });
+});
+
+// A meal reply that won't parse whole must still give back every food that came through intact
+// (founder 2026-12-24: a 13-food list failed whole with "Expected ',' or ']' after array element").
+describe("A broken AI reply keeps the foods that came through (salvageItems / readMealReply)", () => {
+  const { repairJson, salvageItems, readMealReply } = (() => {
+    const start = src.indexOf("const repairJson = (text) =>");
+    const end   = src.indexOf("const callAIMeal", start);
+    if (start < 0 || end < 0) throw new Error("repairJson block not found in app.jsx");
+    global.localStorage = global.localStorage || { setItem() {}, getItem() { return null; } };
+    return new Function(src.slice(start, end) + "\nreturn { repairJson, salvageItems, readMealReply };")();
+  })();
+  const item = (name, kcal) => ({ name, kcal, protein: 1, carbs: 2, fat: 3, confidence: 80, ask: null, reasoning: "label data" });
+  const whole = JSON.stringify({ items: [item("Whey double scoop", 240), item("300g cottage cheese", 216), item("Navel orange", 70)] });
+
+  test("a reply that parses is used as it is, nothing marked partial", () => {
+    const r = readMealReply(whole, false);
+    expect(r.partial).toBe(false);
+    expect(r.parsed.items.map(i => i.name)).toEqual(["Whey double scoop", "300g cottage cheese", "Navel orange"]);
+  });
+  test("cut off at the token limit: the complete items are kept, the half item is dropped", () => {
+    const cut = whole.slice(0, whole.indexOf("Navel") + 10);
+    expect(() => repairJson(cut)).toThrow();
+    const r = readMealReply(cut, true);
+    expect(r).toMatchObject({ partial: true, truncated: true });
+    expect(r.parsed.items.map(i => i.name)).toEqual(["Whey double scoop", "300g cottage cheese"]);
+  });
+  test("a missing comma between two items costs nothing", () => {
+    const bad = whole.replace("},{", "}\n{");
+    expect(() => repairJson(bad)).toThrow(/after array element/);
+    expect(salvageItems(bad).map(i => i.kcal)).toEqual([240, 216, 70]);
+  });
+  test("an unescaped quote inside one item loses only that item", () => {
+    const bad = whole.replace('"Whey double scoop"', '"Advanced Nutrition "Critical Whey" double scoop"');
+    expect(() => repairJson(bad)).toThrow();
+    const names = salvageItems(bad).map(i => i.name);
+    expect(names).toContain("Navel orange");
+    expect(names).not.toContain("Whey double scoop");
+  });
+  test("braces and a // inside a reasoning string don't confuse it", () => {
+    const odd = JSON.stringify({ items: [{ ...item("Stout 440ml", 180), reasoning: "alcohol {7 kcal/g} see https://x.y" }, item("Tangerine", 35)] });
+    expect(readMealReply(odd, false).parsed.items[0].reasoning).toBe("alcohol {7 kcal/g} see https://x.y");
+    expect(salvageItems(odd.slice(0, -2) + ",{").map(i => i.name)).toEqual(["Stout 440ml", "Tangerine"]);
+  });
+  test("nothing salvageable is a plain-English error, not a JSON parser message", () => {
+    expect(() => readMealReply('{"items":[{"name":"Sto', true)).toThrow(/cut off before any food came through/);
+    expect(() => readMealReply("sorry, no", false)).toThrow(/couldn't be read/);
   });
 });

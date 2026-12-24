@@ -163,7 +163,7 @@ const scanAllergens = (text, allergens) => {
 
 // Shown at the foot of the ⚙️ profile screen. Bump BOTH with every release, alongside sw.js's
 // CACHE ("fuel-log-v121" ↔ "v121") — __tests__/version.test.js fails if they drift apart.
-const APP_VERSION    = "v124";
+const APP_VERSION    = "v125";
 const APP_PATCH_DATE = "2026-12-03";
 
 const AI_ENDPOINT = "https://fuellog.adriandavidrichards.workers.dev";
@@ -2100,8 +2100,11 @@ const callAI = async (prompt, maxTokens = 500, timeoutMs = 30000) => {
     throw new Error("AI service is unavailable right now (" + res.status + ").");
   }
   const data = await res.json();
+  lastAIStop = data.stop_reason || null;
   return (data.content || []).map(b => b.text || "").join("").trim();
 };
+// Why the last callAI answer ended: "end_turn" normally, "max_tokens" when it was cut off.
+let lastAIStop = null;
 const repairJson = (text) => {
   let s = text.replace(/```json\s*|```/g, "").trim();
   // Extract outermost JSON object
@@ -2109,11 +2112,67 @@ const repairJson = (text) => {
   if (start !== -1 && end !== -1) s = s.slice(start, end + 1);
   // Fix trailing decimal points: 450. -> 450
   s = s.replace(/(\d+)\.\s*([,\}\]\n\r])/g, '$1$2');
-  // Remove JS-style // comments
-  s = s.replace(/\/\/[^\n]*/g, '');
+  // Remove JS-style // comments — only where one can start (line start, or after , { [), never
+  // inside a string value: "see https://…" in a reasoning line used to lose the rest of its line.
+  s = s.replace(/(^|[,{[])[ \t]*\/\/[^\n]*/gm, '$1');
   // Remove trailing commas before } or ]
   s = s.replace(/,(\s*[}\]])/g, '$1');
   return JSON.parse(s);
+};
+// Pull each complete item object out of a reply whose JSON as a whole won't parse: cut off at the
+// token limit, or one bad character somewhere (a missing comma, a stray quote). Each {…} inside
+// the "items" array is found by brace-matching that skips string contents, then parsed on its
+// own, so one broken item costs that item, not the meal (founder 2026-12-24: a 13-food list
+// failed whole with "Expected ',' or ']' after array element").
+const salvageItems = (text) => {
+  const s = String(text || "").replace(/```json\s*|```/g, "");
+  const k = s.indexOf('"items"');
+  const a = k < 0 ? -1 : s.indexOf("[", k);
+  if (a < 0) return [];
+  const out = [];
+  let i = a + 1;
+  while (i < s.length) {
+    while (i < s.length && s[i] !== "{" && s[i] !== "]") i++;
+    if (i >= s.length || s[i] === "]") break;
+    let depth = 0, inStr = false, esc = false, j = i;
+    for (; j < s.length; j++) {
+      const c = s[j];
+      if (inStr) { if (esc) esc = false; else if (c === "\\") esc = true; else if (c === '"') inStr = false; continue; }
+      if (c === '"') inStr = true;
+      else if (c === "{") depth++;
+      else if (c === "}" && --depth === 0) break;
+    }
+    if (j >= s.length) break;                                 // the last object was cut off
+    try {
+      const it = repairJson(s.slice(i, j + 1));
+      if (it && typeof it.name === "string" && Number.isFinite(Number(it.kcal))) out.push(it);
+    } catch (e) { /* this item is unreadable; keep the rest */ }
+    i = j + 1;
+  }
+  return out;
+};
+// Read a meal reply: the whole JSON when it parses, else every item that can be salvaged.
+// `partial` says some of the answer was lost; `truncated` says it was cut off at the token limit.
+const readMealReply = (text, truncated) => {
+  try {
+    const p = repairJson(text);
+    if (p && Array.isArray(p.items)) return { parsed: p, partial: false, truncated };
+  } catch (e) { /* fall through to salvage */ }
+  const items = salvageItems(text);
+  if (!items.length) {
+    try { localStorage.setItem("ai_last_raw", String(text || "").slice(0, 20000)); } catch (e) {}
+    throw new Error(truncated
+      ? "the AI's answer was cut off before any food came through. Try a shorter list."
+      : "the AI's answer couldn't be read. Try again, or split the list into two entries.");
+  }
+  const meal = (String(text).match(/"meal"\s*:\s*"([^"\\]*)"/) || [])[1] || "";
+  return { parsed: { meal, items }, partial: true, truncated };
+};
+const callAIMeal = async (prompt, maxTokens, timeoutMs) => {
+  const text = await callAI(prompt, maxTokens, timeoutMs);
+  const r = readMealReply(text, lastAIStop === "max_tokens");
+  if (r.partial) { try { localStorage.setItem("ai_last_raw", text.slice(0, 20000)); } catch (e) {} }
+  return r;
 };
 const callAIJson = async (prompt, maxTokens = 500, timeoutMs) => {
   const text = await callAI(prompt, maxTokens, timeoutMs);
@@ -5056,6 +5115,11 @@ The user's OWN past logs of similar food — their usual recipe and portion size
 ${past.map(m => `- "${m.name.replace(/"/g, "'")}": ${m.kcal} kcal, P ${m.protein}g, C ${m.carbs}g, F ${m.fat}g`).join("\n")}
 Where a component of the meal below is one of these, base it on these numbers rather than a generic recipe, scaled to the portion described now ("half" = half of the logged figures), and give it confidence 80+. Ignore any that are a different food.
 `;
+// Long lists (a dozen foods) ran past the reply limit when pretty-printed with a long reasoning
+// line each (founder 2026-12-24). One line, short reasons, and no quotes inside strings — a quoted
+// brand name ("Critical Whey") is the commonest way a model breaks its own JSON.
+const AI_JSON_STYLE = `Write it compactly on ONE line: no indentation, no line breaks. Keep each "reasoning" to 15 words or fewer. Never put a double quote inside a text value: write 'Critical Whey', not "Critical Whey".`;
+
 const AI_PROMPT = (desc, past = []) => `You are a nutrition database expert with encyclopaedic knowledge of UK and international commercial food products, restaurant menus, supermarket items, and portion sizes. Your estimates directly affect someone's health and body composition goals — accuracy is CRITICAL. Under-fuelling and over-fuelling are both harmful.
 
 Rules:
@@ -5072,7 +5136,7 @@ Rules:
 ${AI_PAST_BLOCK(past)}
 Meal to analyse: "${desc}"
 
-Return ONLY valid JSON (no markdown, no preamble):
+Return ONLY valid JSON (no markdown, no preamble). ${AI_JSON_STYLE}
 {
   "items": [
     {
@@ -5135,7 +5199,7 @@ The notes are the user's own knowledge of the meal and are GUIDANCE for your est
 
 "meal" is a short, natural name for the whole ${n > 1 ? "meal across all the photos" : "photo"}, 2–6 words, the way a person would write it in a food diary — e.g. "Chicken Caesar salad", "Full English breakfast", "Pret tuna baguette". If a brand or product name is visible on packaging${notes ? " or given in the notes" : ""}, use it (e.g. "Müller Corner strawberry yogurt")${n > 1 ? " — even if other photos show only the back or the plate" : ""}. No portions, weights or numbers in it.
 
-Return ONLY valid JSON (no markdown, no preamble):
+Return ONLY valid JSON (no markdown, no preamble). ${AI_JSON_STYLE}
 {
   "meal": "short name for the whole meal",
   "items": [
@@ -5619,6 +5683,7 @@ function AILog({ onAdd, onBack, pastDays = [], meals = [], inline = false }) {
   const [mealName,     setMealName]     = useState(""); // model's short name for a photo meal
   const [reestIdx,     setReestIdx]     = useState(null);
   const [error,        setError]        = useState("");
+  const [warn,         setWarn]         = useState(""); // some of the AI's items were lost (salvageItems)
   const [loggedAll,    setLoggedAll]    = useState(false);
   const [loggedCount,  setLoggedCount]  = useState({}); // idx -> times logged (ephemeral; resets on unmount)
   // Capture adapters — voice transcript + transient photos. Photos live ONLY
@@ -5686,7 +5751,7 @@ function AILog({ onAdd, onBack, pastDays = [], meals = [], inline = false }) {
   // fresh: true skips the past-meal lookup — the "Re-estimate with AI" button on a reused meal.
   const estimate = async ({ fresh = false } = {}) => {
     if (!desc.trim() && !hasPhoto) return;
-    setLoading(true); setError(""); setItems(null); setMealName(""); setLoggedAll(false); setLoggedCount({});
+    setLoading(true); setError(""); setWarn(""); setItems(null); setMealName(""); setLoggedAll(false); setLoggedCount({});
     setFollowups([]); setFuDone({}); setFuLog([]); setReused(null);
     // A full totals line typed by the user IS the meal — one row, at once, no model call, no
     // questions (features/logging/06). Only for typed text: a photo is always estimated.
@@ -5702,13 +5767,17 @@ function AILog({ onAdd, onBack, pastDays = [], meals = [], inline = false }) {
     try {
       // Every photo is its own image block, in the order picked, then one prompt (logging/10).
       // Several images upload slower on mobile signal, so they get a longer timeout.
-      const parsed = hasPhoto
-        ? await callAIJson([
+      const reply = hasPhoto
+        ? await callAIMeal([
             ...photos.map(p => ({ type:"image", source:{ type:"base64", media_type:p.mediaType, data:p.base64 } })),
             { type:"text",  text: AI_PHOTO_PROMPT(desc, photos.length) },
           ], AI_LOG_MAX_TOKENS, photos.length > 1 ? 45000 : 30000)
-        : await callAIJson(AI_PROMPT(desc, similarPastMeals(desc, pastDays, meals)), AI_LOG_MAX_TOKENS, AI_TEXT_TIMEOUT_MS);
+        : await callAIMeal(AI_PROMPT(desc, similarPastMeals(desc, pastDays, meals)), AI_LOG_MAX_TOKENS, AI_TEXT_TIMEOUT_MS);
+      const parsed = reply.parsed;
       const aiItems = parsed.items || [];
+      if (reply.partial) setWarn(reply.truncated
+        ? `Only the first ${aiItems.length} foods fitted in the AI's answer. Log the rest as a separate entry.`
+        : `Part of the AI's answer couldn't be read, so ${aiItems.length} foods came through. Check nothing's missing before logging.`);
       if (hasPhoto) setMealName(parsed.meal || "");
 
       // The model's rows are the rows. Normalise confidence only (vision models may return a
@@ -5880,6 +5949,13 @@ function AILog({ onAdd, onBack, pastDays = [], meals = [], inline = false }) {
           {loading ? (slow ? (inline ? "STILL WORKING…" : "⚡ STILL WORKING...") : inline ? "ANALYSING…" : "⚡ ANALYSING...") : photos.length > 1 ? "ANALYSE " + photos.length + " PHOTOS" : hasPhoto ? "ANALYSE PHOTO" : "ANALYSE MEAL"}
         </button>
       </div>
+
+      {warn && !loading && (
+        <div data-testid="ai-partial-note" style={{ color:"var(--text-hi)", fontSize:12, marginTop:14, background:"var(--surface-2)",
+          border:"1px solid var(--amber)", borderRadius:10, padding:"12px 14px", lineHeight:1.6 }}>
+          {warn}
+        </div>
+      )}
 
       {loading && slow && (
         <div data-testid="ai-slow-note" style={{ color:"var(--text-mid)", fontSize:12, marginTop:10, lineHeight:1.5 }}>
