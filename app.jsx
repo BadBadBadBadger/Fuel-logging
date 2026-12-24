@@ -163,7 +163,7 @@ const scanAllergens = (text, allergens) => {
 
 // Shown at the foot of the ⚙️ profile screen. Bump BOTH with every release, alongside sw.js's
 // CACHE ("fuel-log-v121" ↔ "v121") — __tests__/version.test.js fails if they drift apart.
-const APP_VERSION    = "v123";
+const APP_VERSION    = "v124";
 const APP_PATCH_DATE = "2026-12-03";
 
 const AI_ENDPOINT = "https://fuellog.adriandavidrichards.workers.dev";
@@ -2063,6 +2063,13 @@ const deleteAccountRequest = async () => {
   }
   return true;
 };
+
+// Meal logging (text and photo). A typed list of a dozen foods returns ~1,500–2,000 tokens and
+// took 30–40 s, so it hit the old 30 s limit (founder 2026-12-24). The worker caps max_tokens at
+// MAX_TOKENS_CAP (cloudflare-worker.js), which must be >= AI_LOG_MAX_TOKENS to take effect.
+const AI_LOG_MAX_TOKENS  = 4000;
+const AI_TEXT_TIMEOUT_MS = 60000;
+const AI_SLOW_MS         = 15000;
 
 // Shared AI fetch — returns the text content string, throws on failure.
 // Sends the Supabase JWT; the hardened worker rejects anonymous/over-limit calls.
@@ -5600,6 +5607,14 @@ function AILog({ onAdd, onBack, pastDays = [], meals = [], inline = false }) {
   const [desc,         setDesc]         = useState("");
   const [reused,       setReused]       = useState(null); // the findPastMeal result reused (logging/09), else null
   const [loading,      setLoading]      = useState(false);
+  // A long list (a dozen foods, each with a reasoning line) can take the model 30–40 s. After
+  // AI_SLOW_MS the button says so, so a slow answer doesn't read as stuck (founder 2026-12-24).
+  const [slow,         setSlow]         = useState(false);
+  useEffect(() => {
+    if (!loading) { setSlow(false); return; }
+    const t = setTimeout(() => setSlow(true), AI_SLOW_MS);
+    return () => clearTimeout(t);
+  }, [loading]);
   const [items,        setItems]        = useState(null);
   const [mealName,     setMealName]     = useState(""); // model's short name for a photo meal
   const [reestIdx,     setReestIdx]     = useState(null);
@@ -5691,8 +5706,8 @@ function AILog({ onAdd, onBack, pastDays = [], meals = [], inline = false }) {
         ? await callAIJson([
             ...photos.map(p => ({ type:"image", source:{ type:"base64", media_type:p.mediaType, data:p.base64 } })),
             { type:"text",  text: AI_PHOTO_PROMPT(desc, photos.length) },
-          ], 2000, photos.length > 1 ? 45000 : 30000)
-        : await callAIJson(AI_PROMPT(desc, similarPastMeals(desc, pastDays, meals)), 2000);
+          ], AI_LOG_MAX_TOKENS, photos.length > 1 ? 45000 : 30000)
+        : await callAIJson(AI_PROMPT(desc, similarPastMeals(desc, pastDays, meals)), AI_LOG_MAX_TOKENS, AI_TEXT_TIMEOUT_MS);
       const aiItems = parsed.items || [];
       if (hasPhoto) setMealName(parsed.meal || "");
 
@@ -5862,9 +5877,15 @@ function AILog({ onAdd, onBack, pastDays = [], meals = [], inline = false }) {
             color:      loading || (!desc.trim() && !hasPhoto) ? "var(--border-strong)" : inline ? "var(--amber-on)" : "var(--bg)",
             border:"none", borderRadius:14, fontSize:14, fontWeight:900,
             letterSpacing:"0.08em", cursor: loading || (!desc.trim() && !hasPhoto) ? "not-allowed" : "pointer" }}>
-          {loading ? (inline ? "ANALYSING…" : "⚡ ANALYSING...") : photos.length > 1 ? "ANALYSE " + photos.length + " PHOTOS" : hasPhoto ? "ANALYSE PHOTO" : "ANALYSE MEAL"}
+          {loading ? (slow ? (inline ? "STILL WORKING…" : "⚡ STILL WORKING...") : inline ? "ANALYSING…" : "⚡ ANALYSING...") : photos.length > 1 ? "ANALYSE " + photos.length + " PHOTOS" : hasPhoto ? "ANALYSE PHOTO" : "ANALYSE MEAL"}
         </button>
       </div>
+
+      {loading && slow && (
+        <div data-testid="ai-slow-note" style={{ color:"var(--text-mid)", fontSize:12, marginTop:10, lineHeight:1.5 }}>
+          Long lists can take up to a minute.
+        </div>
+      )}
 
       {error && (
         <div style={{ color:"var(--bulk-3)", fontSize:12, marginTop:14, background:"var(--over-tint-3)",
