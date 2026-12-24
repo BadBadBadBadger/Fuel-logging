@@ -4,6 +4,12 @@
 `claude/photo-meal-redesign-9fou0d` (not yet merged).** Last confirmed live on Pages: `main` @ `33a8e8f`
 (PR #11, sw v101, deploy run succeeded 2026-10-12 16:29 UTC); v102–v104 merged to `main` since.
 
+> **v125 (2026-12-24, cloud): a broken AI meal reply no longer fails the whole entry.** `salvageItems`
+> keeps every complete item when the JSON won't parse (cut off, missing comma, stray quote); an amber
+> note (`ai-partial-note`) says what was lost. `callAI` records `stop_reason` (`lastAIStop`). Prompts ask
+> for one-line JSON, reasons of 15 words or fewer, and no double quotes inside values (`AI_JSON_STYLE`).
+> An unreadable or partial reply is kept in localStorage `ai_last_raw` for debugging.
+
 > **v124 (2026-12-24, cloud): long typed meal lists no longer time out.** Typed AI LOG entries wait 60 s
 > (was 30), ask for up to 4,000 tokens (was 2,000), and after 15 s the button reads STILL WORKING with
 > "Long lists can take up to a minute." under it (`AI_TEXT_TIMEOUT_MS`, `AI_LOG_MAX_TOKENS`, `AI_SLOW_MS`).
