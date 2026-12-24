@@ -4,6 +4,12 @@
 `claude/photo-meal-redesign-9fou0d` (not yet merged).** Last confirmed live on Pages: `main` @ `33a8e8f`
 (PR #11, sw v101, deploy run succeeded 2026-10-12 16:29 UTC); v102–v104 merged to `main` since.
 
+> **v124 (2026-12-24, cloud): long typed meal lists no longer time out.** Typed AI LOG entries wait 60 s
+> (was 30), ask for up to 4,000 tokens (was 2,000), and after 15 s the button reads STILL WORKING with
+> "Long lists can take up to a minute." under it (`AI_TEXT_TIMEOUT_MS`, `AI_LOG_MAX_TOKENS`, `AI_SLOW_MS`).
+> **Needs the worker change too:** `MAX_TOKENS_CAP = 4000` in `cloudflare-worker.js` only takes effect
+> once that line is changed in the Cloudflare dashboard; until then the worker still caps at 2,000.
+
 > **v123 (2026-12-23, cloud): History's day list marks on-target CUT days green too**, and the marks are
 > plain colour dots (green / amber / red, same colours as Last 7) with no day letter, since each row
 > already starts with the day's name. The day view's dot uses the same filled colours.

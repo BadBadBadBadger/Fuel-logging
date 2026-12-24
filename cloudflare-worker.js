@@ -34,7 +34,7 @@ const ALLOWED_ORIGINS = [
 // Server-controlled AI params — never trust the client's values.
 const ALLOWED_MODELS  = new Set(["claude-sonnet-4-6"]);
 const DEFAULT_MODEL   = "claude-sonnet-4-6";
-const MAX_TOKENS_CAP  = 2000;
+const MAX_TOKENS_CAP  = 4000; // long typed meal lists need ~2,000 (app AI_LOG_MAX_TOKENS = 4000)
 
 // Per-user daily rate limit (only enforced once a KV namespace `RATE_LIMIT`
 // is bound to the worker — until then, auth still applies and this is skipped).
