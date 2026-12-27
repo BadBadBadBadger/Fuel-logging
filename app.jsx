@@ -2663,7 +2663,7 @@ function LapsedModal({ removed = false, onRenew, onDismiss }) {
           {removed ? "Your Premium access has ended" : "Your Premium subscription has ended"}
         </div>
         <div style={{ fontSize:13, color:"var(--text-mid)", lineHeight:1.7, marginBottom:22, textAlign:"center" }}>
-          Your data is safe and still visible. Quick Add and logging still work.
+          Your data is safe and still visible. Quick Add and logging still work.{" "}
           {removed ? "Sign in and enter the new access code to get AI features and cloud sync back."
             : "Renew to unlock AI features and cloud sync."}
         </div>

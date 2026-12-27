@@ -46,6 +46,7 @@ for (const [name, opts] of [
   test(`${name}: put out of Premium, told why, food kept`, async ({ page }) => {
     await start(page, opts);
     await expect(page.getByText(NOTICE)).toBeVisible();
+    await expect(page.getByText("still work. Sign in and enter the new access code")).toBeVisible();
     expect(await authState(page)).toBe("anonymous");
     await page.getByText("Continue for Free").click();
     await expect(page.getByTestId("v2-log-food-lock")).toBeVisible();
