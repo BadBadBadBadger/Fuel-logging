@@ -23,7 +23,11 @@ const applyTheme = choice => {
 };
 // Dev harness flag — gates the celebration test panel. Off in the real app; add ?dev to the URL
 // (e.g. http://<host>:3000/?dev) to summon it. Never shown to real users.
-const DEV = typeof location !== "undefined" && new URLSearchParams(location.search).has("dev");
+// Works only on a local dev server (this computer or a home-network IP), never on the live site.
+const isLocalHost = (h) =>
+  /^(localhost|127\.0\.0\.1|10(\.\d{1,3}){3}|192\.168(\.\d{1,3}){2}|172\.(1[6-9]|2\d|3[01])(\.\d{1,3}){2})$/.test(h || "");
+const IS_LOCAL = typeof location !== "undefined" && isLocalHost(location.hostname);
+const DEV = IS_LOCAL && new URLSearchParams(location.search).has("dev");
 
 // ── Auth / Premium ────────────────────────────────────────────
 // Fill GOOGLE_CLIENT_ID after Google Cloud Console setup — see DOCS.md §29.
@@ -163,8 +167,8 @@ const scanAllergens = (text, allergens) => {
 
 // Shown at the foot of the ⚙️ profile screen. Bump BOTH with every release, alongside sw.js's
 // CACHE ("fuel-log-v121" ↔ "v121") — __tests__/version.test.js fails if they drift apart.
-const APP_VERSION    = "v125";
-const APP_PATCH_DATE = "2026-12-03";
+const APP_VERSION    = "v126";
+const APP_PATCH_DATE = "2026-12-27";
 
 const AI_ENDPOINT = "https://fuellog.adriandavidrichards.workers.dev";
 
@@ -7197,14 +7201,15 @@ function NoteToast({ text, onDone }) {
 // ██  UI v2 — "Instrument"  (design/v2/HANDOVER.md is the source of truth)
 // ═════════════════════════════════════════════════════════════════════════════
 // Built ALONGSIDE v1. Since v122 v2 is the DEFAULT; v1 (Dashboard / ProfileScreen) is untouched.
-//   ?ui=v1  → back to v1 (remembered in localStorage.ui_v2 = "0")
-//   ?ui=v2  → v2 again (clears the opt-out)
+// On the live site v2 is the ONLY UI (since v126): ?ui=v1 does nothing and an old opt-out is cleared.
+// On a local dev server ?ui=v1 / ?ui=v2 still switch, because the e2e v1 specs need the old screens.
 // Both screens receive exactly the same App state and handlers as v1, so no logic is
 // duplicated: v2 is presentation only. Each region below is owned by one slice of work.
 
 const UI_V2 = (() => {
   try {
     if (typeof location === "undefined") return true;
+    if (!IS_LOCAL) { localStorage.removeItem("ui_v2"); return true; }
     const q = new URLSearchParams(location.search).get("ui");
     if (q === "v2") localStorage.removeItem("ui_v2");
     if (q === "v1") localStorage.setItem("ui_v2", "0");

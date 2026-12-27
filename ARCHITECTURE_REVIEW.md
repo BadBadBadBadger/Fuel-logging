@@ -73,7 +73,7 @@ The endpoint URL ships in `app.js` to every browser, so it is public knowledge. 
 5. Set a **billing alert + hard budget cap / kill-switch** on the Anthropic account as a backstop.
 
 ### 🔴 SEC-2 — Premium entitlement is client-side only
-**`app.jsx`** — `VOUCHER_CODE = "FreeFoodTips2026"`, `auth_state` in localStorage.
+**`app.jsx`** — `VOUCHER_CODE` (value removed), `auth_state` in localStorage.
 
 Premium status is a localStorage string (`auth_state = "premium"`) and the voucher code is **hardcoded in the shipped bundle**. Anyone can:
 - read the bundle and find the voucher, or

@@ -1,0 +1,26 @@
+# GitHub Pages publishes the root of main. Everything listed here stays OFF the live site, so the
+# app and its legal pages are the only pages served. The files remain in the repo.
+exclude:
+  - "*.md"
+  - .claude
+  - __tests__
+  - app.jsx
+  - babel.config.json
+  - build.sh
+  - candidate
+  - cloudflare-worker.js
+  - design
+  - dev-server.js
+  - e2e
+  - features
+  - fuel-log-pwa.zip
+  - logo-master.png
+  - make-icons.js
+  - node_modules
+  - package.json
+  - package-lock.json
+  - personas
+  - playwright.config.js
+  - preview.html
+  - seed-data.js
+  - setup
