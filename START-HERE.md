@@ -4,6 +4,11 @@
 `claude/photo-meal-redesign-9fou0d` (not yet merged).** Last confirmed live on Pages: `main` @ `33a8e8f`
 (PR #11, sw v101, deploy run succeeded 2026-10-12 16:29 UTC); v102–v104 merged to `main` since.
 
+> **v127 (2026-12-27, cloud): losing Premium on the server now reaches the phone.** On opening, and on
+> reopening after 10 minutes, `accessRemoved` checks `entitlements` and confirms with the Worker. If
+> Premium is gone, the app drops to the free version and asks for the new code; data stays on the phone and
+> uploads when they get back in. Offline or any error never locks anyone out. Spec `e2e/access-removed.spec.js`.
+
 > **v126 (2026-12-27, cloud): one live link, newest UI only.** On the live site `?ui=v1` and `?dev` do
 > nothing and old v1 opt-outs are cleared; both still work on a local dev server for tests. `_config.yml`
 > keeps the preview, candidate page, mockups, docs and source out of the GitHub Pages site.

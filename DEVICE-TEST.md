@@ -100,6 +100,10 @@ Both looks:
 - [ ] Now add a glass on Today, reopen TODAY in History: the deleted food is still gone
 - [ ] Switch REST → TRAINING on today in History, reload: still TRAINING
 
+### New in v127 — revoked users lose Premium on their phone (2026-12-27)
+- [ ] After the revoke SQL, reopen the app: "Your Premium access has ended"; food and history still there
+- [ ] Sign in and enter the new code: Premium is back, and food logged in between is still there
+
 ### New in v126 — one live link, newest UI only (2026-12-27)
 - [ ] The live site with `?ui=v1` still shows the new screens; `?dev` shows no test panel
 - [ ] `/candidate/`, `/preview.html` and `/design/v2/review-page.html` give 404 on the live site

@@ -167,7 +167,7 @@ const scanAllergens = (text, allergens) => {
 
 // Shown at the foot of the ⚙️ profile screen. Bump BOTH with every release, alongside sw.js's
 // CACHE ("fuel-log-v121" ↔ "v121") — __tests__/version.test.js fails if they drift apart.
-const APP_VERSION    = "v126";
+const APP_VERSION    = "v127";
 const APP_PATCH_DATE = "2026-12-27";
 
 const AI_ENDPOINT = "https://fuellog.adriandavidrichards.workers.dev";
@@ -1760,6 +1760,8 @@ const syncHistory = async (uid, hist) => {
     "user_id,date");
 };
 
+// Set when Premium is taken away, so signing back in uploads what was logged in between.
+const ACCESS_REMOVED = "access_removed__";
 const migrateLocalToSupabase = async uid => {
   const migKey = "sync_migrated__" + uid;
   if (localStorage.getItem(migKey)) return;
@@ -1782,7 +1784,7 @@ const migrateLocalToSupabase = async uid => {
       const hist = JSON.parse(hv);
       await syncHistory(uid, hist);
       for (const snap of hist) {
-        if (snap.logs?.length) await syncFoodLogs(uid, snap.date, snap.logs);
+        if (snap.logs?.length) await syncFoodLogsTracked(uid, snap.date, snap.logs);
         if (snap.water)        await syncWater(uid, snap.date, snap.water);
       }
     }
@@ -1792,6 +1794,16 @@ const migrateLocalToSupabase = async uid => {
         const v = localStorage.getItem(key);
         if (v) await syncWorkouts(uid, key.replace("workouts__", ""), JSON.parse(v));
       }
+    }
+    // Back after losing Premium: this phone is newer than the cloud here too, and the pull that
+    // follows would otherwise overwrite it. Not done on a first sign-in, where a new phone's empty
+    // cut block would replace the real one.
+    if (localStorage.getItem(ACCESS_REMOVED + uid)) {
+      const bm = JSON.parse(await sg("bodymeasurements") || "[]");
+      if (bm.length) await syncBodyMeasurements(uid, bm);
+      const cb = JSON.parse(await sg("cut_block") || "null");
+      if (cb) await syncCutBlock(uid, cb);
+      localStorage.removeItem(ACCESS_REMOVED + uid);
     }
     localStorage.setItem(migKey, "1");
   } catch(e) {}
@@ -2033,6 +2045,33 @@ const getAccessToken = async () => {
     const { data } = await client.auth.getSession();
     return data?.session?.access_token || null;
   } catch (e) { return null; }
+};
+
+// Has this phone's Premium been taken away? auth_state is only this phone's memory of having
+// Premium, so it has to be checked against the server (v127). Answers true only when that is
+// certain: offline, an outage or any error counts as "don't know" and leaves the user alone.
+// The Worker has the final say, since it is what allows or refuses AI: an empty message list gets
+// 403 without Premium and 400 with it, and never reaches the AI.
+const accessRemoved = async () => {
+  const client = sb();
+  if (!client || !navigator.onLine) return false;
+  const ctrl  = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 10000);
+  try {
+    const { data, error } = await client.auth.getSession();
+    if (error) return false;
+    const session = data?.session;
+    if (!session) return true;   // signed out: no AI or sync either, so they need to sign in again
+    const ent = await client.from("entitlements").select("tier,status")
+      .eq("user_id", session.user.id).maybeSingle();
+    if (ent.error) return false;
+    if (ent.data?.tier === "premium" && ent.data?.status === "active") return false;
+    const res = await fetch(AI_ENDPOINT, { method:"POST", signal: ctrl.signal,
+      headers: { "Content-Type":"application/json", "Authorization":"Bearer " + session.access_token },
+      body: JSON.stringify({ messages: [] }) });
+    return res.status === 403;
+  } catch (e) { return false; }
+  finally { clearTimeout(timer); }
 };
 
 // Server-side voucher redemption (Phase A). Sends the code to the worker /redeem endpoint.
@@ -2613,7 +2652,7 @@ function AccountScreen({ user, consentInfo, onBack, onExport, onSignOut, onDelet
   );
 }
 
-function LapsedModal({ onRenew, onDismiss }) {
+function LapsedModal({ removed = false, onRenew, onDismiss }) {
   return (
     <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.88)",
       display:"flex", alignItems:"center", justifyContent:"center", zIndex:1000, padding:24 }}>
@@ -2621,16 +2660,17 @@ function LapsedModal({ onRenew, onDismiss }) {
         border:"1px solid color-mix(in srgb, var(--warn) 27%, transparent)", maxWidth:300, width:"100%" }}>
         <div style={{ fontSize:40, textAlign:"center", marginBottom:12 }}>⌛</div>
         <div style={{ fontSize:16, fontWeight:900, color:"var(--text-hi)", textAlign:"center", marginBottom:10 }}>
-          Your Premium subscription has ended
+          {removed ? "Your Premium access has ended" : "Your Premium subscription has ended"}
         </div>
         <div style={{ fontSize:13, color:"var(--text-mid)", lineHeight:1.7, marginBottom:22, textAlign:"center" }}>
           Your data is safe and still visible. Quick Add and logging still work.
-          Renew to unlock AI features and cloud sync.
+          {removed ? "Sign in and enter the new access code to get AI features and cloud sync back."
+            : "Renew to unlock AI features and cloud sync."}
         </div>
         <button onClick={onRenew}
           style={{ width:"100%", padding:"13px", background:A, color:"var(--bg)",
             border:"none", borderRadius:12, fontSize:14, fontWeight:900, marginBottom:10 }}>
-          Renew Premium
+          {removed ? "Enter access code" : "Renew Premium"}
         </button>
         <button onClick={onDismiss}
           style={{ width:"100%", padding:"11px", background:"none",
@@ -10728,6 +10768,32 @@ function App() {
     return () => { delete window.__devRefreshCoach; };
   }, []); // eslint-disable-line
 
+  // Premium was taken away on the server: back to the free app. Everything on the phone stays.
+  const accessCheckedAt = React.useRef(0);
+  const endPremium = async uid => {
+    if (uid) {
+      localStorage.setItem(ACCESS_REMOVED + uid, "1");
+      localStorage.removeItem("sync_migrated__" + uid);   // so signing back in uploads this phone's data
+    }
+    await ss("auth_state", "anonymous");
+    setAuthState("anonymous"); setAuthUser(null); setNeedsConsent(false);
+    setShowLapsed("removed");
+  };
+
+  // The app can stay open for days, so check again when it is reopened or comes back online.
+  useEffect(() => {
+    if (!ready || authState !== "premium") return;
+    const check = async () => {
+      if (document.visibilityState !== "visible" || !navigator.onLine) return;
+      if (Date.now() - accessCheckedAt.current < 10 * 60 * 1000) return;
+      accessCheckedAt.current = Date.now();
+      if (await accessRemoved()) endPremium(authUser?.id);
+    };
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("online", check);
+    return () => { document.removeEventListener("visibilitychange", check); window.removeEventListener("online", check); };
+  }, [ready, authState, authUser?.id]); // eslint-disable-line
+
   useEffect(() => {
     const load = async () => {
       await runMigrations();
@@ -10807,7 +10873,11 @@ function App() {
             // accruing before a late pull lands lets it overwrite the day (the bug this gate
             // closes), and on a fresh device would sync a brand-new block over the real one.
             pulling = true;
-            pullFromSupabase(u.id).then(pulled => {
+            accessCheckedAt.current = Date.now();
+            accessRemoved().then(async gone => {
+              if (gone) { await endPremium(u.id); return {}; }
+              return pullFromSupabase(u.id);
+            }).then(pulled => {
               if (pulled.profile)  { setProf(pulled.profile); setDietaryCache(pulled.profile.dietary); }
               if (pulled.cutBlock) setCutBlock(pulled.cutBlock);
               if (pulled.weighIns) setWeighIns(pulled.weighIns);
@@ -11073,7 +11143,7 @@ function App() {
         if (key && (key.startsWith("logs__") || key.startsWith(PENDING_LOGS) || key.startsWith("water__") ||
             key.startsWith("workouts__") || key.startsWith("mode__") ||
             key.startsWith("coach__")    || key.startsWith("streak_pop__") ||
-            key.startsWith("sync_migrated__"))) {
+            key.startsWith("sync_migrated__") || key.startsWith(ACCESS_REMOVED))) {
           localStorage.removeItem(key);
         }
       }
@@ -11565,7 +11635,7 @@ function App() {
           onCancel={() => setShowSignOut(false)}/>
       )}
       {showLapsed && (
-        <LapsedModal
+        <LapsedModal removed={showLapsed === "removed"}
           onRenew={() => { setShowLapsed(false); setShowSignIn(true); }}
           onDismiss={() => setShowLapsed(false)}/>
       )}
