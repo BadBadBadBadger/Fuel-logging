@@ -4,6 +4,12 @@
 `claude/photo-meal-redesign-9fou0d` (not yet merged).** Last confirmed live on Pages: `main` @ `33a8e8f`
 (PR #11, sw v101, deploy run succeeded 2026-10-12 16:29 UTC); v102–v104 merged to `main` since.
 
+> **v126 (2026-12-27, cloud): one live link, newest UI only.** On the live site `?ui=v1` and `?dev` do
+> nothing and old v1 opt-outs are cleared; both still work on a local dev server for tests. `_config.yml`
+> keeps the preview, candidate page, mockups, docs and source out of the GitHub Pages site.
+> **Needs the worker change too:** the voucher code is now the Cloudflare secret `VOUCHER_CODE`. Set the
+> secret, then redeploy `cloudflare-worker.js`. Until that redeploy the old, public code still works.
+
 > **v125 (2026-12-24, cloud): a broken AI meal reply no longer fails the whole entry.** `salvageItems`
 > keeps every complete item when the JSON won't parse (cut off, missing comma, stray quote); an amber
 > note (`ai-partial-note`) says what was lost. `callAI` records `stop_reason` (`lastAIStop`). Prompts ask

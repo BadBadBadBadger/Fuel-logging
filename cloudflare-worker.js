@@ -13,6 +13,7 @@
 //
 // Secrets / config:
 //   - ANTHROPIC_KEY  → Cloudflare secret (Settings → Variables and Secrets).
+//   - VOUCHER_CODE   → Cloudflare secret, same place. Never write its value in this repo.
 //   - SUPABASE_URL / SUPABASE_ANON are public (the anon key already ships in
 //     index.html) so they live here as constants — no setup needed.
 //
@@ -40,12 +41,24 @@ const MAX_TOKENS_CAP  = 4000; // long typed meal lists need ~2,000 (app AI_LOG_M
 // is bound to the worker — until then, auth still applies and this is skipped).
 const DAILY_LIMIT = 100;
 
-// Voucher codes (Phase A): server-side validation + entitlement writing.
-// Only the /redeem endpoint uses this; the code never reaches the client.
-const VALID_VOUCHERS = {
-  "FREEFOODTIPS2026": { tier: "premium", status: "active", expiresAt: null, source: "voucher" },
-};
-const VOUCHER_SECRET = "voucher_redemption"; // Use a real secret in production (env var).
+// Voucher (Phase A): the code itself is NEVER written in this file, because the repo is public.
+// It lives only in the Cloudflare secret VOUCHER_CODE. With no secret set, every code is refused.
+const VOUCHER_GRANT = { tier: "premium", status: "active", expiresAt: null, source: "voucher" };
+
+async function sha256(text) {
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+}
+
+// Case and surrounding spaces don't matter. Compares hashes in constant time, so response
+// timing says nothing about how close a guess was.
+async function voucherMatches(env, code) {
+  const secret = String(env.VOUCHER_CODE || "").trim().toUpperCase();
+  if (!secret) return false;
+  const [a, b] = await Promise.all([sha256(secret), sha256(String(code).trim().toUpperCase())]);
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
 
 function corsHeaders(origin) {
   const allow = ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0];
@@ -124,8 +137,8 @@ async function getEntitlement(env, userId) {
 // Redeem a voucher (Phase A). Service role writes to entitlements.
 // If the user already has an entitlement, update it; otherwise create new.
 async function redeemVoucher(env, userId, code) {
-  const v = VALID_VOUCHERS[code.toUpperCase()];
-  if (!v) return { error: "Invalid voucher code" };
+  if (!(await voucherMatches(env, code))) return { error: "Invalid voucher code" };
+  const v = VOUCHER_GRANT;
 
   try {
     // Try INSERT first
@@ -277,8 +290,8 @@ export default {
       const code = body.code ? String(body.code).trim() : "";
       if (!code) return json({ error: "No voucher code provided" }, 400, cors);
 
-      // 3. Check if SUPABASE_SERVICE_ROLE is set (required for entitlement writes).
-      if (!env.SUPABASE_SERVICE_ROLE) {
+      // 3. Both secrets must be set: the service role (entitlement writes) and the voucher code.
+      if (!env.SUPABASE_SERVICE_ROLE || !env.VOUCHER_CODE) {
         return json(
           { error: "Voucher service not configured" },
           503,

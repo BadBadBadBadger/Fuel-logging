@@ -100,6 +100,12 @@ Both looks:
 - [ ] Now add a glass on Today, reopen TODAY in History: the deleted food is still gone
 - [ ] Switch REST → TRAINING on today in History, reload: still TRAINING
 
+### New in v126 — one live link, newest UI only (2026-12-27)
+- [ ] The live site with `?ui=v1` still shows the new screens; `?dev` shows no test panel
+- [ ] `/candidate/`, `/preview.html` and `/design/v2/review-page.html` give 404 on the live site
+- [ ] Privacy, Terms and "Who handles my data" still open from Settings
+- [ ] After the worker is redeployed: the new voucher code works and the old one is refused
+
 ### New in v113 — plain-English hint in the food box (2026-11-21)
 - [ ] The empty food box reads "Describe what you've eaten, you can also supply pictures and AI will break it down into kcal and macros." (v1 and v2)
 
